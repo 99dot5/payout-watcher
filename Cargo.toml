@@ -16,10 +16,10 @@ hex = "0.4.3"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "http2", "charset", "macos-system-configuration"] }
 serde = "1.0.228"
 serde_json = "1.0.149"
-tezos-protocol = { git = "https://gitlab.com/tezos/tezos.git", rev = "e5d8a6b8976ef3dabc8c4b72bd8bb564d7fe25a9" }
-tezos-smart-rollup-encoding = { git = "https://gitlab.com/tezos/tezos.git", rev = "e5d8a6b8976ef3dabc8c4b72bd8bb564d7fe25a9", default-features = false }
-tezos_crypto_rs = { git = "https://gitlab.com/tezos/tezos.git", rev = "e5d8a6b8976ef3dabc8c4b72bd8bb564d7fe25a9", default-features = false }
-tezos_data_encoding = { git = "https://gitlab.com/tezos/tezos.git", rev = "e5d8a6b8976ef3dabc8c4b72bd8bb564d7fe25a9" }
+tezos-protocol = { git = "https://gitlab.com/tezos/tezos.git", rev = "39d08eeeb69828966bfa4eba86d7c9aa6bf759a6" }
+tezos-smart-rollup-encoding = { git = "https://gitlab.com/tezos/tezos.git", rev = "39d08eeeb69828966bfa4eba86d7c9aa6bf759a6", default-features = false }
+tezos_crypto_rs = { git = "https://gitlab.com/tezos/tezos.git", rev = "39d08eeeb69828966bfa4eba86d7c9aa6bf759a6", default-features = false }
+tezos_data_encoding = { git = "https://gitlab.com/tezos/tezos.git", rev = "39d08eeeb69828966bfa4eba86d7c9aa6bf759a6" }
 thiserror = "2.0.18"
 time = { version = "0.3.37", features = ["formatting"] }
 tokio = { version = "1.51.0" }
