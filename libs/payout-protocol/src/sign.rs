@@ -198,21 +198,50 @@ pub async fn sign_l1_operation<S: PayoutSigner>(
     signer: &S,
     forged: &[u8],
 ) -> Result<OperationSignature, SignError> {
+    let raw = signer.sign_digest(&operation_digest(forged)).await?;
+
+    encode_verified_operation_signature(signer.public_key(), raw, forged)
+}
+
+/// `0x03 || forged`: the bytes a manager operation's signature is over (the
+/// crate's verifier hashes them itself).
+fn watermarked_operation(forged: &[u8]) -> Vec<u8> {
     let mut watermarked = Vec::with_capacity(1 + forged.len());
 
     watermarked.push(OPERATION_WATERMARK);
     watermarked.extend_from_slice(forged);
 
-    let digest = digest(&watermarked);
-    let raw = normalise_low_s(signer.sign_digest(&digest).await?);
+    watermarked
+}
+
+/// `blake2b-256(0x03 || forged)`: the 32-byte digest a key service signs for
+/// the forged bytes of an L1 manager operation.
+pub fn operation_digest(forged: &[u8]) -> [u8; 32] {
+    digest(&watermarked_operation(forged))
+}
+
+/// Turn a backend's raw `r || s` over [`operation_digest`]`(forged)` into the
+/// signature an L1 node takes for that operation: `s` normalised to the low
+/// half, encoded `spsig1…`, and verified under `public_key` over
+/// `0x03 || forged` before it is returned. [`sign_l1_operation`] finishes
+/// every signature it asks a backend for here; a key-service answer obtained
+/// outside a [`PayoutSigner`] (an operator's own `Sign` call over the same
+/// digest, for the one transfer of a retired payout key's own float) is
+/// finished here too, so an operation signature has one encoding and one
+/// check, as a payload signature has in [`encode_verified_signature`].
+pub fn encode_verified_operation_signature(
+    public_key: &str,
+    raw: [u8; 64],
+    forged: &[u8],
+) -> Result<OperationSignature, SignError> {
+    let raw = normalise_low_s(raw);
     let encoded = encode_signature(&raw);
 
-    tezos_wallet_signature::verify_over(signer.public_key(), &encoded, &watermarked).map_err(
-        |e| SignError::SelfCheckFailed {
-            public_key: signer.public_key().to_string(),
+    tezos_wallet_signature::verify_over(public_key, &encoded, &watermarked_operation(forged))
+        .map_err(|e| SignError::SelfCheckFailed {
+            public_key: public_key.to_string(),
             reason: e.to_string(),
-        },
-    )?;
+        })?;
 
     Ok(OperationSignature { raw, encoded })
 }
@@ -420,6 +449,78 @@ mod tests {
             .expect("base58check");
 
         assert_eq!(&decoded[decoded.len() - 64..], &signed.raw[..]);
+    }
+
+    /// The order of the secp256k1 group, for building the high-S twin of a
+    /// signature (a key service may answer with either).
+    const SECP256K1_ORDER: [u8; 32] = [
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36,
+        0x41, 0x41,
+    ];
+
+    /// `r || (n - s)`: the same signature with `s` in the high half.
+    fn high_s(raw: &[u8; 64]) -> [u8; 64] {
+        let mut out = *raw;
+        let mut borrow = 0i16;
+
+        for i in (0..32).rev() {
+            let diff = i16::from(SECP256K1_ORDER[i]) - i16::from(raw[32 + i]) - borrow;
+
+            borrow = i16::from(diff < 0);
+            out[32 + i] = (diff + (borrow << 8)) as u8;
+        }
+
+        out
+    }
+
+    /// A key service's own answer over [`operation_digest`], in either half
+    /// of `s`, finishes to exactly the signature [`sign_l1_operation`]
+    /// produces: one encoding, one check, whoever asked the backend.
+    #[tokio::test]
+    async fn an_operators_answer_over_the_operation_digest_finishes_like_the_signer() {
+        let forged = [0x8f, 0xcf, 0x23, 0x36, 0x6c, 0x01, 0x02];
+        let signed = sign_l1_operation(&signer(), &forged).await.expect("signed");
+        let raw = signer()
+            .sign_digest(&operation_digest(&forged))
+            .await
+            .expect("raw");
+
+        assert_ne!(high_s(&raw), raw);
+
+        for answer in [raw, high_s(&raw)] {
+            assert_eq!(
+                encode_verified_operation_signature(signer().public_key(), answer, &forged)
+                    .expect("finished"),
+                signed
+            );
+        }
+    }
+
+    /// The finisher refuses an answer that is not this key's over this
+    /// operation's watermarked digest: another operation's, the bare bytes'
+    /// (a payload-domain digest), or another key's.
+    #[tokio::test]
+    async fn an_answer_over_other_bytes_or_by_another_key_is_refused() {
+        let forged = [0x8f, 0xcf, 0x23, 0x36, 0x6c, 0x01, 0x02];
+        let other = [0x8f, 0xcf, 0x23, 0x36, 0x6c, 0x01, 0x03];
+        let over_other = signer()
+            .sign_digest(&operation_digest(&other))
+            .await
+            .expect("raw");
+        let unwatermarked = signer().sign_digest(&digest(&forged)).await.expect("raw");
+        let stranger = LocalSecp256k1Signer::from_secret_exponent(&[9u8; 32]).expect("exponent");
+        let by_stranger = stranger
+            .sign_digest(&operation_digest(&forged))
+            .await
+            .expect("raw");
+
+        for raw in [over_other, unwatermarked, by_stranger] {
+            assert!(matches!(
+                encode_verified_operation_signature(signer().public_key(), raw, &forged),
+                Err(SignError::SelfCheckFailed { .. })
+            ));
+        }
     }
 
     #[tokio::test]

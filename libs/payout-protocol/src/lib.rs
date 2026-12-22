@@ -95,8 +95,9 @@ pub use session_binding::{
 pub use sign::{
     DerSignatureError, FastPayoutSignature, LocalSecp256k1Signer, OPERATION_WATERMARK,
     OperationSignature, PayoutSigner, SECP256K1_SPKI_PREFIX, SignError, SpkiError,
-    compress_secp256k1_spki, encode_public_key, encode_verified_signature, raw_signature_from_der,
-    sign_fast_payout, sign_l1_operation, sign_payload,
+    compress_secp256k1_spki, encode_public_key, encode_verified_operation_signature,
+    encode_verified_signature, operation_digest, raw_signature_from_der, sign_fast_payout,
+    sign_l1_operation, sign_payload,
 };
 pub use tezos_wallet_signature::WalletSignatureError;
 
